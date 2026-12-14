@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Conversation time zone">
+  <title>对话时区</title>
+  <circle cx="32" cy="32" r="22" fill="none" stroke="#247bbf" stroke-width="3.5"/>
+  <path d="M32 10a22 22 0 0 0 0 44" fill="none" stroke="#247bbf" stroke-width="1.5" opacity="0.45"/>
+  <path d="M32 10a11 22 0 0 1 0 44" fill="none" stroke="#247bbf" stroke-width="1.5" opacity="0.45"/>
+  <path d="M10.6 25h42.8M10.6 39h42.8" fill="none" stroke="#247bbf" stroke-width="1.5" opacity="0.45"/>
+  <path d="M32 18v14l10 6" fill="none" stroke="#247bbf" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="32" r="2.6" fill="#247bbf"/>
+</svg>

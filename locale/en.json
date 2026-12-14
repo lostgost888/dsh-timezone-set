@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Conversation time zone",
+    "description": "Select the model’s time zone in the conversation header or Settings → Conversation time zone. The choice is saved in this profile and applies to the next new clock reading, without changing the device time zone or scheduled tasks."
+  }
+}

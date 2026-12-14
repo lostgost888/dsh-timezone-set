@@ -1,0 +1,9 @@
+# dsh-timezone-set bundle patch: inserts the Host half of the plugin.
+#
+# The timezoneSet Remote persists this row's volatile timeZone using configEditor.
+# Keep the row id stable so existing profile overrides survive upgrades.
+- insert:
+    - id: dsh-timezone-set
+      name: '@lostgost/dsh-timezone-set'
+      config:
+        timeZone: auto

@@ -1,0 +1,19 @@
+# 本地依赖、打包产物与调试日志
+node_modules/
+*.tgz
+*.log
+coverage/
+dist/
+
+# 凭据和个人环境
+.npmrc
+.env
+.env.*
+*.pem
+*.key
+
+# 编辑器和系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,51 @@
+# 对话时区
+
+[English](docs/README.en.md) · [发布说明](CHANGELOG.md) · [实现与验收](docs/DETAIL.md)
+
+在 DeepSeek Harness（DSH）中，单独选择模型用来理解「今天」「明天上午八点」等时间表达的时区。无需改系统时间、修改浏览器设置或重启 DSH。
+
+## 使用
+
+1. 点击对话标题栏右侧的时钟，或打开 **设置 → 对话时区**。
+2. 选择 `Asia/Tokyo`、`UTC` 等运行时支持的 IANA 时区。保存成功后，两个入口显示同一个值，下次启动会自动读回。
+3. 选「跟随本机」可恢复 DSH 原来的浏览器时区策略。读取失败时可以重试，保存被拒时仍显示上次确认的值。
+
+例如，同一时刻在上海是 `15:03 +08:00`，换算到东京就是 `16:03 +09:00`。插件只改写**下一条新注入的内置时钟读数**和对应的时区说明，不改变实际时刻或经过时长。DSH 可能间隔多轮才注入新读数，所以刚保存后不一定马上看到新时区。没有内置时钟的预设不会额外收到提示。
+
+**数据与权限：** 选择只保存在当前 DSH 配置（profile）中。插件不查询 IP 或地理位置，不发送遥测，不自行向外部服务发送对话；DSH 仍按原有流程将换算后的时钟提供给模型。插件不会重写历史消息、改变其他界面的本地时间或修改已有计划任务。
+
+## 安装
+
+Windows 实测宿主：DSH Desktop `0.2.2-rc.5`、DSH npm 发行版 `0.3.0-rc.1`。使用带对话界面的配置。
+
+**通过 npm 安装**（需该版本已在 npm 上线）：根据所用宿主选择一条命令。桌面版请先完整退出应用，使用桌面版提供的 `dsh` 命令；独立 CLI 请将 `web` 换成自己的配置名称。
+
+```sh
+# 桌面版
+dsh plugin --profile desktop add '@lostgost/dsh-timezone-set@0.5.2'
+
+# 独立 CLI 的 Web 配置
+dsh plugin --profile web add '@lostgost/dsh-timezone-set@0.5.2'
+```
+
+**本地安装**：用 DSH 插件管理器选择 `.tgz` 归档，或指定指向归档的 `file:` 来源。不要直接安装源码目录，否则移动目录后链接可能失效。若 DSH 提示重启，请保存工作，完整退出（含托盘）后再打开。
+
+## 源码测试与打包
+
+以下命令在源码根目录的 Bash 中运行。开发脚本不随 npm 包分发。宿主自检可使用已安装依赖的测试 profile，或在项目本地安装开发依赖后运行 `npm test`。
+
+```sh
+# 宿主时钟与 RPC 自检、客户端状态与注册测试
+DSH_PACKAGE_ROOT="$DSH_PROFILE_DIR" node --import ./selfcheck-loader.mjs ./selfcheck.mjs
+node --test scripts/check-client.mjs
+
+# 在 DSH Desktop 的 Bash 中运行；可追加已解包的插件目录作为参数
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-gateway.mjs
+
+# 只生成本地归档，不安装、不发布；可指定空的输出目录
+sh scripts/pack.sh ./dist
+```
+
+## 许可
+
+© 2026 lostgost。采用 [MIT 许可证](LICENSE)，允许使用、修改和再分发，须按许可保留版权及许可声明；软件按原样提供。以上为中文摘要，以许可证原文为准。

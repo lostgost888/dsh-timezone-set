@@ -1,0 +1,74 @@
+{
+  "name": "@lostgost/dsh-timezone-set",
+  "version": "0.5.2",
+  "description": "对话时区：在 DeepSeek Harness 的对话标题栏或设置页选择模型使用的时区，不改变系统时区或已有计划任务。",
+  "author": "lostgost",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lostgost888/dsh-timezone-set.git"
+  },
+  "homepage": "https://github.com/lostgost888/dsh-timezone-set#readme",
+  "bugs": {
+    "url": "https://github.com/lostgost888/dsh-timezone-set/issues"
+  },
+  "keywords": ["deepseek-harness", "dsh", "dsh-plugin", "timezone"],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "type": "module",
+  "icon": "./icon.svg",
+  "engines": {
+    "dsh": "^0.2.2-rc.5 || 0.3.0-rc.1"
+  },
+  "scripts": {
+    "test": "node --import ./selfcheck-loader.mjs ./selfcheck.mjs && node --test scripts/check-client.mjs"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "~3.19.0 || ~3.20.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/schemastery": { "optional": true }
+  },
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/en.json",
+    "locale/zh.json",
+    "docs/DETAIL.md",
+    "docs/DETAIL.en.md",
+    "docs/README.en.md",
+    "CHANGELOG.md",
+    "docs/CHANGELOG.en.md",
+    "icon.svg",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}
