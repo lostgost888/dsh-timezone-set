@@ -16,16 +16,16 @@ For example, `15:03 +08:00` in Shanghai and `16:03 +09:00` in Tokyo describe the
 
 ## Installation
 
-Tested on Windows with DSH Desktop `0.2.2-rc.5` and the DSH `0.3.0-rc.1` npm distribution. Use a profile with the conversation UI.
+Tested on Windows with DSH Desktop `0.2.2-rc.5` and the DSH `0.3.0-rc.1` / `0.3.0-rc.2` npm distributions. Use a profile with the conversation UI.
 
 **From npm** (once this version is available on npm): choose the command for your host. For Desktop, quit the app completely and use its bundled `dsh` command. With the standalone CLI, replace `web` with your profile name.
 
 ```sh
 # Desktop
-dsh plugin --profile desktop add '@lostgost/dsh-timezone-set@0.5.2'
+dsh plugin --profile desktop add '@lostgost/dsh-timezone-set@0.5.3'
 
 # Standalone CLI with the Web profile
-dsh plugin --profile web add '@lostgost/dsh-timezone-set@0.5.2'
+dsh plugin --profile web add '@lostgost/dsh-timezone-set@0.5.3'
 ```
 
 **From a local archive:** Select the `.tgz` in the DSH plugin manager or use a `file:` reference to it. Avoid installing a source directory, which may create a link that breaks if you move it. If prompted to restart, save your work and fully quit DSH, including the tray app, before reopening it.

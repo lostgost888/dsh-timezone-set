@@ -2,6 +2,13 @@
 
 [简体中文（主文档）](../CHANGELOG.md) · [English guide](README.en.md)
 
+## 0.5.3
+
+- **DSH `0.3.0-rc.2` compatibility.** Expanded `engines.dsh` to `^0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.2`, verified against the official DSH `0.3.0-rc.2` npm distribution via isolated CLI installation, config/schema composition, in-process gateway tests (clock rewriting and multi-process cold-start persistence), and offline browser fixture checks for both UI entry points.
+- **Seamless upgrade.** Package name, configuration entry ID, and saved data format are unchanged from `0.5.2`; upgrading on a supported host preserves your existing time-zone setting without manual migration.
+
+Tested on Windows with DSH Desktop `0.2.2-rc.5` and the DSH `0.3.0-rc.1` / `0.3.0-rc.2` npm distributions. See the [guide](README.en.md) for installation, scope, and privacy details.
+
 ## 0.5.2 · Initial release
 
 Choose the time zone the model uses for phrases like “today” or “tomorrow at 8” in DeepSeek Harness without changing your computer or browser time zone.

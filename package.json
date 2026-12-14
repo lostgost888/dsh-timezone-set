@@ -1,6 +1,6 @@
 {
   "name": "@lostgost/dsh-timezone-set",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "对话时区：在 DeepSeek Harness 的对话标题栏或设置页选择模型使用的时区，不改变系统时区或已有计划任务。",
   "author": "lostgost",
   "license": "MIT",
@@ -20,7 +20,7 @@
   "type": "module",
   "icon": "./icon.svg",
   "engines": {
-    "dsh": "^0.2.2-rc.5 || 0.3.0-rc.1"
+    "dsh": "^0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.2"
   },
   "scripts": {
     "test": "node --import ./selfcheck-loader.mjs ./selfcheck.mjs && node --test scripts/check-client.mjs"
