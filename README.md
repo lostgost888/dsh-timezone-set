@@ -16,16 +16,18 @@
 
 ## 安装
 
-Windows 实测宿主：DSH Desktop `0.2.2-rc.5`、DSH npm 发行版 `0.3.0-rc.1` 与 `0.3.0-rc.2`。使用带对话界面的配置。
+使用带对话界面的配置。DSH 版本范围：`^0.2.2-rc.5 || >=0.3.0-rc.1 <0.4.0-0`。从 `0.3.0-rc.1` 起，后续 0.3 版本无需逐个 RC 更新插件。0.4.0 的预发布版和正式版均不在范围内。
+
+Windows 进程内网关联测：官方 npm 宿主 `0.2.2-rc.5`、`0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`。版本准入不代表逐版实测。
 
 **通过 npm 安装**（需该版本已在 npm 上线）：根据所用宿主选择一条命令。桌面版请先完整退出应用，使用桌面版提供的 `dsh` 命令；独立 CLI 请将 `web` 换成自己的配置名称。
 
 ```sh
 # 桌面版
-dsh plugin --profile desktop add '@lostgost/dsh-timezone-set@0.5.3'
+dsh plugin --profile desktop add '@lostgost/dsh-timezone-set@0.5.4'
 
 # 独立 CLI 的 Web 配置
-dsh plugin --profile web add '@lostgost/dsh-timezone-set@0.5.3'
+dsh plugin --profile web add '@lostgost/dsh-timezone-set@0.5.4'
 ```
 
 **本地安装**：用 DSH 插件管理器选择 `.tgz` 归档，或指定指向归档的 `file:` 来源。不要直接安装源码目录，否则移动目录后链接可能失效。若 DSH 提示重启，请保存工作，完整退出（含托盘）后再打开。

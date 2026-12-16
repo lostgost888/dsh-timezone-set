@@ -101,7 +101,7 @@ async function coldStart() {
         assert.ok(body === snapshot || body === framed, '模型正文与时钟快照不匹配')
         assert.match(snapshot, /^Time sampled while preparing turn 1, step 1:/)
         const version = runtime('@deepseek-ai/dsh-time-context/package.json').version
-        if (version === '0.3.0-rc.1' || version === '0.3.0-rc.2') assert.equal(body, framed, '应完整保留该宿主的提醒外框')
+        if (version.startsWith('0.3.')) assert.equal(body, framed, '应完整保留该宿主的提醒外框')
         if (version === '0.2.2-rc.5') assert.equal(body, snapshot, '不应给原始时钟增加外框')
         return body
       }

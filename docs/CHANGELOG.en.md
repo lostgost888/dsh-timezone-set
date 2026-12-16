@@ -2,6 +2,11 @@
 
 [简体中文（主文档）](../CHANGELOG.md) · [English guide](README.en.md)
 
+## 0.5.4
+
+- Replaced individual DSH 0.3 RC entries with `>=0.3.0-rc.1 <0.4.0-0` and retained `^0.2.2-rc.5`. The `-0` upper bound excludes every 0.4.0 prerelease as well.
+- Upgrading from 0.5.3 requires no migration of the saved time zone. Clock rewriting and settings behavior are unchanged.
+
 ## 0.5.3
 
 - **DSH `0.3.0-rc.2` compatibility.** Expanded `engines.dsh` to `^0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.2`, verified against the official DSH `0.3.0-rc.2` npm distribution via isolated CLI installation, config/schema composition, in-process gateway tests (clock rewriting and multi-process cold-start persistence), and offline browser fixture checks for both UI entry points.
