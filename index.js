@@ -100,7 +100,8 @@ const reminder = text => `<system-reminder>\n${text}\n</system-reminder>`
 /** 匹配形如 `: 2026-12-05T14:38:09+08:00[Asia/Shanghai]` 的时间戳。 */
 const STAMP = /^(Time sampled while preparing turn \d+, step \d+: )(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z))\[([^\]]+)\]$/
 const browserLine = zone => `Browser time zone for this request: ${zone}. Interpret otherwise-unqualified dates and times in this zone.`
-const UNRESOLVED = /^Browser time zone for this request: (?:unavailable|mixed \[[^\]]+\])\. Ask the user to clarify otherwise-unqualified dates and times\.$/
+const UNRESOLVED = /^Browser time zone for this request: (?:unavailable|mixed \["[\w+/-]+"(?:,"[\w+/-]+")+\])\. Ask the user to clarify otherwise-unqualified dates and times\.$/
+const ELAPSED = /^Elapsed since the preceding (?:model-visible message|step context): (?:unavailable|(?:\d+d )?(?:\d+h )?(?:\d+m )?\d+s)\.$/
 
 /**
  * 构造与内置插件完全一致的格式化器。
@@ -162,7 +163,7 @@ function resolveZone(value) {
  */
 function rewriteText(text, timeZone, formatter) {
   const lines = text.split('\n')
-  if (lines.length < 2) return undefined
+  if (lines.length !== 3 || !ELAPSED.test(lines[2])) return undefined
   const matched = STAMP.exec(lines[0])
   if (matched === null || (lines[1] !== browserLine(matched[3]) && !UNRESOLVED.test(lines[1]))) return undefined
   const parsed = Date.parse(matched[2])
@@ -173,21 +174,21 @@ function rewriteText(text, timeZone, formatter) {
 }
 
 /** 只成对替换同名快照与对应正文块；附加说明和未知形状原样透传。 */
-function rewriteClock(message, timeZone, formatter) {
+function rewriteClock(message, timeZone, formatter, { turn, step }) {
   const { content, source } = message
-  if (source.form !== 'snapshot' || !Array.isArray(source.sections) || !Array.isArray(content)) return message
+  if (message.role !== 'user' || source.form !== 'snapshot' || !Array.isArray(source.sections) || !Array.isArray(content)) return message
   for (const [i, section] of source.sections.entries()) {
     if (section?.name !== SOURCE_KIND || typeof section.text !== 'string') continue
-    // 有的宿主只在模型正文外加提醒框，快照始终保存不带框的读数。
+    // 新读数必须属于本步骤，且只有正文带一层框。恢复的无框历史一律不改。
+    if (!section.text.startsWith(`Time sampled while preparing turn ${turn}, step ${step}: `)) continue
     const framed = reminder(section.text)
-    const j = content.findIndex(block => block?.type === 'text' && (block.text === section.text || block.text === framed))
+    const j = content.findIndex(block => block?.type === 'text' && block.text === framed)
     if (j < 0) continue
     const text = rewriteText(section.text, timeZone, formatter)
     if (text === undefined) continue
-    const body = content[j].text === framed ? reminder(text) : text
     return {
       ...message,
-      content: content.map((block, index) => index === j ? { ...block, text: body } : block),
+      content: content.map((block, index) => index === j ? { ...block, text: reminder(text) } : block),
       source: { ...source, sections: source.sections.map((part, index) => index === i ? { ...part, text } : part) },
     }
   }
@@ -201,6 +202,7 @@ function rewriteClock(message, timeZone, formatter) {
  */
 export function apply(ctx, config) {
   let reported = false
+  let reportedMismatch = false
 
   /** 按 agent 实例记录释放函数，避免同 id 的两次生命周期互相干扰。 */
   const disposers = new Map()
@@ -241,15 +243,19 @@ export function apply(ctx, config) {
     let rewritten = false
     const rewrittenMessages = messages.map((message) => {
       if (message?.source?.kind !== SOURCE_KIND || proposed.has(message.id)) return message
-      const result = rewriteClock(message, timeZone, formatter)
+      const result = rewriteClock(message, timeZone, formatter, payload)
       if (result !== message) rewritten = true
+      else if (!reportedMismatch) {
+        reportedMismatch = true
+        ctx.logger.warn('dsh-timezone-set: 新时钟与本步骤或预期格式不符，已原样保留；请检查 time-context 兼容性。')
+      }
       return result
     })
 
     if (!rewritten) {
       // 该步骤没有可改写的时钟行：内置插件因刷新间隔跳过，或本插件不在外层。
       // 只报告一次，避免刷屏；不改动会话，因此不会产生重复指令。
-      if (!reported) {
+      if (!reported && !reportedMismatch) {
         reported = true
         ctx.logger.info(
           'dsh-timezone-set: 本步骤没有找到内置 time-context 时钟行（timeZone=%s，消息数=%d）；'

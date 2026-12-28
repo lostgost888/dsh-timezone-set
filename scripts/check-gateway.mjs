@@ -66,7 +66,8 @@ async function coldStart() {
     // 先独立验证两端的 RPC，旧版会在 get 的 binding 校验失败，而不是进入业务方法。
     const hostDefinition = await import(entryUrl)
     const release = await browser.get('remote').$mount(hostDefinition.REMOTE)
-    const first = await browser.get('remote.timezoneSet').get()
+    const read = () => (browser.get('remote:timezoneSet') ?? browser.get('remote.timezoneSet')).get()
+    const first = await read()
     assert.ok(first.ok, `冷启动 GET 未成功：${first.error?.code}: ${first.error?.message}`); await release()
 
     vm.runInNewContext(readFileSync(join(bundle, 'client.js'), 'utf8'), {
@@ -87,26 +88,40 @@ async function coldStart() {
     await model.refresh()
     assert.equal(model.getSnapshot().zone, first.value.timeZone)
     const agent = { id: 'clock-fixture', ctx: host, session: { seq: 0 } }
+    // 夹在内置时钟与插件之间：捕获本次原始采样，不能用另一次 Date.now() 代替。
+    let original
+    host.on('agent/pre-step', async (_, next) => {
+      const decision = await next()
+      original = decision.messages[0]?.source.sections[0].text
+      return decision
+    }, { prepend: true })
     host.emit('agent/created', { agent })
     const clock = async (recent = false) => {
       lastInjectionTime = recent ? Date.now() : null
       const decision = await host.waterfall('agent/pre-step', { agent, turn: 1, step: 1, signal: signal.signal, messages: [] },
         () => ({ kind: 'enter', startsRequestSeries: true, messages: [] }))
       assert.equal(decision.messages.length, recent ? 0 : 1)
-      if (!recent) {
+      if (recent) assert.equal(original, undefined)
+      else {
         const message = decision.messages[0]
         const body = message.content[0].text
         const snapshot = message.source.sections[0].text
         const framed = `<system-reminder>\n${snapshot}\n</system-reminder>`
-        assert.ok(body === snapshot || body === framed, '模型正文与时钟快照不匹配')
+        assert.equal(body, framed, '模型正文与时钟快照不匹配')
+        assert.doesNotMatch(snapshot, /system-reminder/)
+        assert.equal(message.content.length, 1)
+        assert.equal(message.source.kind, 'time-context')
         assert.match(snapshot, /^Time sampled while preparing turn 1, step 1:/)
-        const version = runtime('@deepseek-ai/dsh-time-context/package.json').version
-        if (version.startsWith('0.3.')) assert.equal(body, framed, '应完整保留该宿主的提醒外框')
-        if (version === '0.2.2-rc.5') assert.equal(body, snapshot, '不应给原始时钟增加外框')
+        assert.match(original, /\+08:00\[Asia\/Shanghai\]/)
+        const instant = text => Date.parse(text.match(/step 1: ([^\[]+)\[/)[1])
+        assert.ok(Number.isFinite(instant(original)))
+        assert.equal(instant(snapshot), instant(original))
+        assert.equal(snapshot.split('\n')[2], original.split('\n')[2])
+        if (model.getSnapshot().zone === 'auto') assert.equal(snapshot, original)
         return body
       }
     }
-    return { model, stop, clock, updated, read: async () => (await browser.get('remote.timezoneSet').get()) }
+    return { model, stop, clock, updated, read }
   } catch (err) { await stop(); throw err }
 }
 let app
@@ -118,7 +133,9 @@ try {
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'tz-integration', private: true, dsh: { profile: { bundles: [packageName] } } }))
   writeFileSync(config, '[]\n')
   // auto 会删除本插件自己的覆盖行；另一个分组及其注释必须原样保留。
-  writeFileSync(patch, '# tz-profile-fixture\n- insert:\n    - id: unrelated-group\n      name: cordis:group\n      group: true\n      config: []\n- id: dsh-timezone-set\n  config:\n    timeZone: Asia/Tokyo\n')
+  const neighbor = id => `- insert:\n    - id: ${id}\n      name: cordis:group\n      group: true\n      config: []\n`
+  writeFileSync(patch, '# tz-profile-fixture\n' + neighbor('before-clock')
+    + '- id: dsh-timezone-set\n  config:\n    timeZone: Asia/Tokyo\n' + neighbor('after-clock'))
   app = await coldStart(); assert.equal(app.model.getSnapshot().zone, 'Asia/Tokyo')
   console.log('PASS 无需点选，首次 GET 即解包为 Asia/Tokyo')
   assert.equal(await app.model.change('Not/AZone'), false); assert.equal(persisted(), 'Asia/Tokyo')
@@ -144,6 +161,12 @@ try {
   await app.model.refresh() // 下一次操作前等 Host 对账确认。
   for (const value of ['auto', 'Asia/Tokyo']) {
     assert.equal(await app.model.change(value), true); assert.equal(persisted(), value); assert.equal((await app.read()).value.timeZone, value)
+    const entries = composeEntries([readProfilePatches('tz-test', profile)])
+    for (const id of ['before-clock', 'after-clock']) {
+      const neighbors = entries.filter(row => row.id === id)
+      assert.equal(neighbors.length, 1); assert.equal(neighbors[0].name, 'cordis:group')
+      assert.deepEqual(neighbors[0].config, [])
+    }
   }
   assert.match(readFileSync(patch, 'utf8'), /# tz-profile-fixture/)
   console.log('PASS 拒绝写不误报、不落盘；auto 和日本回执、独立读回、落盘三者一致。未改真实 profile。')

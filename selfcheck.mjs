@@ -26,12 +26,13 @@ const cleanups = []
 
 const { apply, Config } = await import('./index.js')
 
+const wrap = text => `<system-reminder>\n${text}\n</system-reminder>`
 /** 与内置 time-context 注入的消息同形。 */
 function clockMessage(text) {
   return {
     id: 'm1',
     role: 'user',
-    content: [{ type: 'text', text }],
+    content: [{ type: 'text', text: wrap(text) }],
     source: { kind: 'time-context', form: 'snapshot', sections: [{ name: 'time-context', text }] },
   }
 }
@@ -82,20 +83,20 @@ async function run(timeZone, messages, proposed = []) {
   assert.match(text, /2026-12-05T16:03:25\+09:00\[Asia\/Tokyo\]/)
   assert.match(text, /Browser time zone for this request: Asia\/Tokyo\./)
   assert.match(text, /Elapsed since the preceding model-visible message: 50s\./)
-  assert.equal(decision.messages.at(-1).source.sections[0].text, text)
-  assert.equal(original.content[0].text, ORIGINAL)
+  assert.equal(wrap(decision.messages.at(-1).source.sections[0].text), text)
+  assert.equal(original.content[0].text, wrap(ORIGINAL))
 }
 
 // 2. auto 表示不干预。
 {
   const decision = await run('auto', [clockMessage(ORIGINAL)])
-  assert.equal(decision.messages.at(-1).content[0].text, ORIGINAL)
+  assert.equal(decision.messages.at(-1).content[0].text, wrap(ORIGINAL))
 }
 
 // 3. 非法时区不抛错，原样放行。
 {
   const decision = await run('Not/AZone', [clockMessage(ORIGINAL)])
-  assert.equal(decision.messages.at(-1).content[0].text, ORIGINAL)
+  assert.equal(decision.messages.at(-1).content[0].text, wrap(ORIGINAL))
 }
 
 // 4. 没有时钟行时放行，且同一插件实例只提示一次。
@@ -133,6 +134,10 @@ for (const [name, text] of [
   ['非时钟标题', ORIGINAL.replace('Time sampled while preparing turn', 'Audit record')],
   ['未知的第二行', ORIGINAL.replace(/^Browser .*$/m, 'Keep this annotation.')],
   ['第二行附加的文字', ORIGINAL.replace('times in this zone.', 'times in this zone. Keep this note.')],
+  ['丢失经过时长', ORIGINAL.split('\n').slice(0, 2).join('\n')],
+  ['未知的第三行', ORIGINAL.replace(/Elapsed .*/, 'Keep this annotation.')],
+  ['多余行', ORIGINAL + '\nKeep this annotation.'],
+  ['未知的混合时区格式', ORIGINAL.replace(/^Browser .*$/m, 'Browser time zone for this request: mixed [note]. Ask the user to clarify otherwise-unqualified dates and times.')],
 ]) {
   test(`${name}原样透传`, async () => {
     const original = clockMessage(text)
@@ -152,7 +157,7 @@ test('只改时钟文本块和与之匹配的具名快照段', async () => {
   const [message] = decision.messages
   assert.equal(decision.startsRequestSeries, true)
   assert.match(message.content[0].text, /Asia\/Tokyo/)
-  assert.equal(message.source.sections[0].text, message.content[0].text)
+  assert.equal(wrap(message.source.sections[0].text), message.content[0].text)
   assert.equal(message.content[1], note)
   assert.equal(message.source.sections[1], otherSection)
   assert.equal(message.source.sections[2], otherSample)
@@ -160,12 +165,12 @@ test('只改时钟文本块和与之匹配的具名快照段', async () => {
 
 test('带提醒外框的时钟只换算快照正文，保留外框、原消息和历史时钟', async () => {
   const prior = clockMessage(ORIGINAL)
+  prior.content[0].text = ORIGINAL // 恢复的历史记录可能没有提醒框。
   const fresh = { ...clockMessage(ORIGINAL), id: 'm2' }
-  const wrap = text => `<system-reminder>\n${text}\n</system-reminder>`
-  fresh.content[0].text = wrap(ORIGINAL)
   const decision = await run('Asia/Tokyo', [prior, fresh], [prior])
   const [untouched, converted] = decision.messages
   assert.equal(untouched, prior)
+  assert.equal(untouched.content[0].text, ORIGINAL)
   const body = converted.source.sections[0].text
   assert.match(body, /^Time sampled .*16:03:25\+09:00\[Asia\/Tokyo\]/)
   assert.match(body, /Browser time zone for this request: Asia\/Tokyo\./)
@@ -178,6 +183,8 @@ test('带提醒外框的时钟只换算快照正文，保留外框、原消息�
 
 test('外框或内部内容与时钟快照不严格匹配时，完整透传', async () => {
   for (const value of [
+    ORIGINAL,
+    wrap(wrap(ORIGINAL)),
     `<system-reminder>\n${ORIGINAL}\n`,
     `<system-reminder>\n${ORIGINAL}\n</system-reminder>\nother`,
     `<system-reminder>\n${ORIGINAL.replace('50s.', '51s.')}\n</system-reminder>`,
@@ -188,6 +195,36 @@ test('外框或内部内容与时钟快照不严格匹配时，完整透传', as
     assert.equal((await run('Asia/Tokyo', [message])).messages[0], message)
   }
 })
+
+test('用户文本、未知结构与非本步骤的记录都不改写，不补造时钟', async () => {
+  const message = clockMessage(ORIGINAL)
+  const given = [
+    { ...message, source: { kind: 'user' } },
+    { ...message, role: 'assistant' },
+    { ...message, content: null },
+    { ...message, source: { ...message.source, form: 'other' } },
+    { ...message, source: { ...message.source, sections: [] } },
+    clockMessage(ORIGINAL.replace('turn 3', 'turn 1')),
+    clockMessage(ORIGINAL.replace('step 1', 'step 2')),
+  ]
+  const decision = await run('Asia/Tokyo', given)
+  assert.equal(decision.messages, given)
+})
+
+for (const [sample, expected] of [
+  ['2026-01-01T01:30:00Z', '2025-12-31T20:30:00-05:00'],
+  ['2026-03-08T06:59:59Z', '2026-03-08T01:59:59-05:00'],
+  ['2026-03-08T07:00:00Z', '2026-03-08T03:00:00-04:00'],
+  ['2026-11-01T05:30:00Z', '2026-11-01T01:30:00-04:00'],
+  ['2026-11-01T06:30:00Z', '2026-11-01T01:30:00-05:00'],
+]) {
+  test(`纽约跨日与夏令时：${sample} → ${expected}`, async () => {
+    const input = ORIGINAL.replace('2026-12-05T15:03:25+08:00', sample).replaceAll('Asia/Shanghai', 'UTC')
+    const { messages: [result] } = await run('America/New_York', [clockMessage(input)])
+    assert.equal(result.content[0].text, wrap(input.replace(sample, expected).replaceAll('UTC', 'America/New_York')))
+    assert.equal(Date.parse(expected), Date.parse(sample))
+  })
+}
 
 test('其他文本在前时按快照找到真正的时钟块', async () => {
   const original = clockMessage(ORIGINAL)
@@ -220,6 +257,21 @@ test('已在提案里的时钟不等于本步骤新注入的时钟', async () =>
   const { messages } = await run('Asia/Tokyo', [prior, fresh], [prior])
   assert.equal(messages[0], prior)
   assert.match(messages[1].content[0].text, /Asia\/Tokyo/)
+})
+
+test('间隔跳过后遇到陌生时钟仍提示一次，后续步骤保留经过时长', async () => {
+  cleanups.length = handlers.length = logs.length = 0
+  apply(ctx, { timeZone: { get: () => 'UTC' } })
+  const { handler } = attachAgent('clock-refresh')
+  const step = messages => handler({ turn: 3, step: 2, messages: [] }, async () => ({ kind: 'enter', messages }))
+  await step([])
+  assert.equal(logs.some(([level]) => level === 'warn'), false)
+  const unknown = clockMessage('Unknown format')
+  for (let i = 0; i < 2; i++) assert.equal((await step([unknown])).messages[0], unknown)
+  assert.equal(logs.filter(([level]) => level === 'warn').length, 1)
+  const text = ORIGINAL.replace('step 1', 'step 2').replace('model-visible message: 50s', 'step context: 1d 4h 3m 2s')
+  const [clock] = (await step([clockMessage(text)])).messages
+  assert.equal(clock.content[0].text, wrap(text.replace('15:03:25+08:00', '07:03:25+00:00').replaceAll('Asia/Shanghai', 'UTC')))
 })
 
 function remoteFixture(read, editor) {

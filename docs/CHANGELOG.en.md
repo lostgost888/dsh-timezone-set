@@ -2,6 +2,13 @@
 
 [简体中文（主文档）](../CHANGELOG.md) · [English guide](README.en.md)
 
+## 0.6.0
+
+- **Drops DSH 0.2 support.** Keep `0.5.4` on compatible 0.2 hosts. The new range is `>=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`, including prereleases of later 0.4 patches. Not every admitted version has been tested.
+- Supports DSH 0.4 associated service keys and Schemastery while retaining 0.3 settings access. Converts only a new clock for the current step whose body matches its snapshot. History and unknown formats pass through unchanged.
+- Fixed keyboard focus loss after changing the zone in the header. Escape now returns focus to the clock button after saving.
+- Upgrading from `0.5.4` retains the saved zone. Back up before changing hosts. For rollback, restore a compatible host and its backup first. See [installation](README.en.md#installation).
+
 ## 0.5.4
 
 - Replaced individual DSH 0.3 RC entries with `>=0.3.0-rc.1 <0.4.0-0` and retained `^0.2.2-rc.5`. The `-0` upper bound excludes every 0.4.0 prerelease as well.

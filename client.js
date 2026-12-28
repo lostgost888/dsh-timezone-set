@@ -115,8 +115,11 @@ window.__ModuleLoader__.load({
 
     async function connectHost(ctx) {
       await ctx.get('remote').$mount(REMOTE)
-      const call = ctx.get('remote.timezoneSet')
-      if (!call) throw new Error('Remote timezoneSet is not mounted')
+      // 只在关联键缺失时兼容点号写法，绝不对已发出的 RPC 换键重试。
+      const call = ctx.get(`remote:${NS}`) ?? ctx.get(`remote.${NS}`)
+      if (typeof call?.get !== 'function' || typeof call.set !== 'function') {
+        throw new Error('Remote timezoneSet requires both get and set')
+      }
       return call
     }
 
@@ -188,6 +191,10 @@ window.__ModuleLoader__.load({
           return () => window.removeEventListener('resize', position)
         }, [open])
         function close() { panel.current.hidePopover(); button.current.focus() }
+        // 保存时下拉框会被暂时禁用。先把焦点交给关闭按钮，避免 Esc 落到页面上。
+        function keepFocus(event) {
+          if (event.target.matches('select:focus')) event.currentTarget.querySelector('button').focus()
+        }
         function toggle() {
           const el = panel.current
           if (el.matches(':popover-open')) { close(); return }
@@ -201,6 +208,7 @@ window.__ModuleLoader__.load({
               background: open ? 'var(--dsw-alias-bg-layer-2)' : 'transparent' } },
             h('span', { 'aria-hidden': true }, '🕐'), label),
           h('div', { ref: panel, id, popover: 'auto', role: 'dialog', 'aria-label': t('title'),
+            onChangeCapture: keepFocus,
             onKeyDown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close() } },
             style: { ...control, position: 'fixed', inset: 'auto', margin: 0, boxSizing: 'border-box', width: 'min(320px, calc(100vw - 16px))',
               maxHeight: 'calc(100vh - 16px)', overflow: 'auto', padding: 14, background: 'var(--dsw-alias-bg-overlay)' } },

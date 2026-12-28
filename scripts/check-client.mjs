@@ -8,7 +8,7 @@ let mod
 vm.runInNewContext(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), {
   window: { __ModuleLoader__: { load: value => { mod = value } } }, Intl, setTimeout, clearTimeout,
 })
-const { createZoneController } = mod.factory(() => { throw new Error('数据层不应加载 React') })
+const { createZoneController, connectHost } = mod.factory(() => { throw new Error('数据层不应加载 React') })
 const ok = timeZone => ({ ok: true, value: { timeZone } })
 const fail = (code, message) => ({ ok: false, error: { code, message } })
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
@@ -19,6 +19,41 @@ function fixture(t, api) {
   })
   t.after(() => model.dispose()); return { model, timers }
 }
+
+test('优先使用冒号键；仅当键不存在时才尝试点号键', async () => {
+  const api = { get: () => ok('auto'), set: zone => ok(zone) }
+  for (const available of ['remote:timezoneSet', 'remote.timezoneSet']) {
+    const keys = []
+    const connected = await connectHost({ get(key) {
+      if (key === 'remote') return { $mount() {} }
+      keys.push(key)
+      return key === available ? api : undefined
+    } })
+    assert.equal(connected, api)
+    assert.deepEqual(keys, available.includes(':') ? [available] : ['remote:timezoneSet', available])
+  }
+})
+
+test('服务不完整、访问被拒或写入未确认均不得换键重发', async t => {
+  let fallback = 0, writes = 0
+  const ctx = api => ({ get(key) {
+    if (key === 'remote') return { $mount() {} }
+    if (key === 'remote.timezoneSet') { fallback++; return undefined }
+    if (api instanceof Error) throw api
+    return api
+  } })
+  await assert.rejects(connectHost(ctx({ get() {} })), /timezoneSet/)
+  await assert.rejects(connectHost(ctx(new Error('denied'))), /denied/)
+  const model = createZoneController(() => connectHost(ctx({
+    get: () => ok('Asia/Tokyo'), set() { writes++; return fail('remote-access/denied', 'denied') },
+  })))
+  t.after(() => model.dispose())
+  await model.refresh(); assert.equal(await model.change('UTC'), false)
+  assert.equal(model.getSnapshot().saved, false)
+  assert.equal(writes, 1); assert.equal(fallback, 0)
+  await assert.rejects(connectHost(ctx(undefined)), /timezoneSet/)
+  assert.equal(fallback, 1)
+})
 
 test('冷启动一次 GET 解开成功回执，东京无需手选；两个入口读取同一份确认值', async t => {
   let reads = 0; const { model, timers } = fixture(t, { get() { reads++; return ok('Asia/Tokyo') } })
@@ -90,7 +125,7 @@ test('客户端 apply 区分作用域包名和设置命名空间', async t => {
       $mount: definition => { mounts.push(definition) },
       $on(event, listener) { events.set(event, listener); return () => events.delete(event) },
     },
-    'remote.timezoneSet': { get() { reads++; return ok('Asia/Tokyo') } },
+    'remote:timezoneSet': { get() { reads++; return ok('Asia/Tokyo') }, set: zone => ok(zone) },
     connection: { interactions: 'answer' },
     locale: {
       register: (namespace, messages) => { locales.push({ namespace, messages }) },
@@ -105,7 +140,7 @@ test('客户端 apply 区分作用域包名和设置命名空间', async t => {
   client.apply({
     get: name => services[name],
     effect(run) { const dispose = run(); if (typeof dispose === 'function') disposers.push(dispose) },
-    on() {},
+    on(event, listener) { events.set(event, listener) },
     slots: { inject: (_name, run) => run(), register: slot => { slots.push(slot) } },
   })
   await flush()
@@ -138,5 +173,8 @@ test('客户端 apply 区分作用域包名和设置命名空间', async t => {
     updated('dsh-timezone-set')
     await flush()
     assert.equal(reads, 2)
+    events.get('connection/reset')()
+    await flush()
+    assert.equal(reads, 3)
   })
 })
