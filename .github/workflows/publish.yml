@@ -1,0 +1,42 @@
+name: Release rehearsal (no publish)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Expected stable version on main (vX.Y.Z); dry-run only'
+        required: true
+        type: string
+
+# Phase 1: no OIDC, credentials, asset uploads or registry writes.
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'lostgost888/dsh-timezone-set' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease))
+    uses: ./.github/workflows/ci.yml
+
+  rehearse:
+    needs: verify
+    name: Pack once and simulate npm publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - name: Verify identity, archive and registry integrity (dry-run only)
+        env:
+          EXPECTED_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+        run: python3 -B .github/rehearse.py dry-run
