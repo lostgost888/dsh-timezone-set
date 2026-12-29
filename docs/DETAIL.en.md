@@ -1,30 +1,30 @@
-# Conversation Time Zone · Implementation and verification
+# Conversation Time Zone guide
 
-[简体中文（主文档）](DETAIL.md) · [English guide](README.en.md)
+[Overview](README.en.md) · [简体中文](DETAIL.md) · [Release notes](CHANGELOG.en.md)
 
-## How the setting works
+## Troubleshooting
 
-Installation, client loading, and both sides of the remote interface use `@lostgost/dsh-timezone-set`. The `settings/document-updated` event uses the configuration entry ID `dsh-timezone-set` to trigger a refresh. The host resolves `@deepseek-ai/schemastery` locally first, then from the DSH installation. Version 0.6.0 accepts `~3.20.0 || ~3.21.0`. The peer is optional to avoid a second install in the profile; the library is still required at runtime.
+**Why does the next reply still use the previous zone?** **Saved** doesn't mean the model has received a new timestamp yet. DSH may wait several turns before sending one, and past timestamps stay unchanged. If there's no built-in clock or the plugin doesn't recognize its format, it leaves the request alone. A time zone named in the conversation can also affect the reply.
 
-`Config.timeZone` is a volatile field whose default is `auto`. Both controls use the same profile value. The host persists it via `configEditor.edit()`. This does not modify the system clock, browser `Intl`, or the original `clientTimeZone` sent with a message. The built-in time-context fallback is not a per-user override.
+**Why did the zone change in another conversation?** The setting is shared across the DSH profile, not saved per conversation. Pick `UTC` in the header and check that **Settings → Conversation time zone** shows the same value. If you choose `Asia/Shanghai`, the next converted timestamp should use `+08:00`.
 
-## Host and client
+**What if I see “Read failed” or “Save not confirmed”?** Check your connection and permission to change settings, then click **Read again**. If the save wasn't confirmed, check the value that comes back before trying again. DSH reloads the setting when you reconnect. A read error doesn't reset it.
 
-- `timezoneSet/get` reads `result.value.timeZone`. A failed read is an error, not an implicit `auto`.
-- `timezoneSet/set(zone)` stores a validated zone and returns its canonical name. On failure, the client retains the last known value and reads back from the host. It does not report success.
+**Does disabling or uninstalling clear the setting?** Not necessarily. To clear your custom time zone, first select **Follow browser / device time zone** and confirm it was saved. The header shows **Device zone**, and DSH returns to its default clock behavior.
 
-The client looks up `remote:timezoneSet` first and only tries `remote.timezoneSet` if that key is absent. Both `get` and `set` are required. A denied request or failed write is never replayed under another key. The gateway checks the `typertRemote` receiver, `serviceKey`, and `namespace`. The host returns `{ timeZone }`; the client receives `{ ok: true, value }` or `{ ok: false, error }`. **Saved** confirms the setting, not a change to a model request.
+## Installation and updates
 
-The header and settings page subscribe to the same state using `useSyncExternalStore`. Startup, reconnection, and relevant settings changes trigger a read. Only temporary connection and service failures get bounded retries. Writes are serialized; stale reads cannot replace a confirmed choice. Disposal clears timers. The header uses a top-layer popover; Escape returns focus to its button.
+If you installed from npm, refresh the DSH plugin list to check for updates. To install from [GitHub Releases](https://github.com/lostgost888/dsh-timezone-set/releases), select a `.tgz` from the verified release in the plugin manager. A local archive is a different installation source from npm. If DSH asks you to restart, save your work, quit it completely (including the tray), and reopen it.
 
-## Clock handling
+## Upgrade and rollback
 
-An outer `agent/pre-step` listener calls `next()` first. It handles only new `time-context` readings for the current turn and step. The body must match a recognized three-line snapshot inside a single standard `system-reminder` frame. The plugin parses the original timestamp including its offset, renders the same instant in the selected zone, and updates the zone instruction. It preserves the frame, elapsed time, and other fields. Historical readings, framed or not, remain unchanged.
+1. **Updating the plugin on compatible DSH 0.3:** Updating from `0.5.4` or `0.6.0` to `0.6.1` keeps your saved time zone.
+2. **Moving from DSH 0.3 to 0.4:** Quit DSH and back up your profile, sessions, and workspace data. Update the plugin on 0.3 before upgrading DSH if you can. If you've already upgraded DSH, `0.5.4` may still show as installed but won't run on 0.4. Update the plugin to `0.6.1`.
+3. **Rolling back:** If you've moved to DSH 0.4, quit the app and save a separate copy of any new data first. Restore the previous DSH version and its matching backup. Don't just downgrade the plugin or open newer data in an older DSH version. Once you're back on a compatible host, reinstall `@lostgost/dsh-timezone-set@0.5.4` through the plugin manager.
 
-With no clock, a refresh interval still in effect, a rejected step, or `auto`, the plugin does not add or replace messages. An unrecognized new clock passes through unchanged with a one-time host warning. The plugin attaches to existing agents on load and releases listeners on agent disposal or unload.
+## Compatibility and tested versions
 
-## Manual checks
+- Plugin `0.6.1` declares this DSH range: `>=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`.
+- If you're still using DSH 0.2, keep plugin `0.5.4`. It supports DSH `^0.2.2-rc.5` and `>=0.3.0-rc.1 <0.4.0-0`, but not DSH 0.4.
 
-1. Select `Asia/Tokyo`. Confirm the other control and the full IANA name in the tooltip. Restart DSH and verify the value without clicking first.
-2. Choose UTC in the popover and switch back to Tokyo in Settings. Check that both controls follow confirmed saves and that a read error can be retried.
-3. Check that the next new clock reading shows `+09:00[Asia/Tokyo]`. Select `auto` to restore the original clock. Previous messages and existing schedules must not change.
+On Windows x64, tests of `0.6.0` covered the Web UI, saving settings, and timestamps in model requests using the DSH npm releases `0.3.0-rc.1`, `0.3.0-rc.5`, and `0.4.0-rc.1`. Those tests used Node.js 26.15.0; it isn't a plugin requirement. They did not cover every version in the range, the Desktop app, or live model responses.
