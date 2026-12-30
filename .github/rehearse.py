@@ -116,13 +116,26 @@ def fetch(url):
 
 
 def rehearse(version, allowed):
+    release = os.environ['GITHUB_EVENT_NAME'] == 'release'
     with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
-        packed, = npm('pack', '--pack-destination', tmp)
-        filename = packed['filename']
-        check(filename == f'lostgost-{SLUG}-{version}.tgz', 'Wrong archive name')
+        filename = f'lostgost-{SLUG}-{version}.tgz'
         archive = Path(tmp) / filename
+        if release:
+            payload = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text('utf-8'))['release']
+            assets = [item for item in payload['assets'] if item['name'] == filename]
+            check(len(assets) == 1 and assets[0]['state'] == 'uploaded', 'Missing approved archive')
+            url = f'https://github.com/{REPO}/releases/download/v{version}/{filename}'
+            check(assets[0]['browser_download_url'] == url, 'Unexpected archive URL')
+            archive.write_bytes(fetch(url))
+        else:
+            packed, = npm('pack', '--pack-destination', tmp)
+            check(packed['filename'] == filename, 'Wrong archive name')
         blob = archive.read_bytes()
         sha = hashlib.sha256(blob).hexdigest()
+        if release:
+            check(assets[0].get('digest') == 'sha256:' + sha and assets[0]['size'] == len(blob),
+                  'Release attachment mismatch')
+            check(f'SHA-256: `{sha}`' in payload['body'].splitlines(), 'Release notes must identify the approved digest')
         sri = 'sha512-' + base64.b64encode(hashlib.sha512(blob).digest()).decode()
         seen = set()
         with tarfile.open(archive, 'r:gz') as tar:
@@ -134,7 +147,7 @@ def rehearse(version, allowed):
                 seen.add(name)
         check(seen == allowed, 'Incomplete archive')
         simulation = npm('publish', '--dry-run', '--access=public', '--tag=latest', str(archive))
-        for meta in (packed, simulation[NAME]):
+        for meta in ([simulation[NAME]] if release else [packed, simulation[NAME]]):
             check(meta['name'] == NAME and meta['version'] == version and meta['integrity'] == sri
                   and meta['size'] == len(blob) and meta['entryCount'] == len(seen), 'Archive metadata mismatch')
         check(archive.read_bytes() == blob, 'Archive changed during dry-run')
@@ -143,6 +156,11 @@ def rehearse(version, allowed):
     doc = json.loads(fetch(REGISTRY + NAME.replace('/', '%2f')))
     check(doc['name'] == NAME, 'Wrong registry package')
     previous = doc['versions'].get(version)
+    if release:
+        latest = doc['dist-tags']['latest']
+        check(version not in doc['versions'] and re.fullmatch(r'\d+\.\d+\.\d+', latest)
+              and tuple(map(int, version.split('.'))) > tuple(map(int, latest.split('.'))),
+              'Expected a new forward release')
     if previous:
         check(previous['dist']['integrity'] == sri, 'Published version differs; bump the version')
         check(fetch(f'https://github.com/{REPO}/releases/download/v{version}/{filename}') == blob,
@@ -157,6 +175,9 @@ def rehearse(version, allowed):
     print(summary)
     with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as stream:
         stream.write(summary)
+    if release:
+        with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as output:
+            output.write(f'sha256={sha}\nversion={version}\n')
 
 
 if __name__ == '__main__':

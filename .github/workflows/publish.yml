@@ -1,4 +1,4 @@
-name: Release rehearsal (no publish)
+name: Verify release and publish to npm
 
 on:
   release:
@@ -10,23 +10,31 @@ on:
         required: true
         type: string
 
-# Phase 1: no OIDC, credentials, asset uploads or registry writes.
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'release' && 'live-release' || 'rehearsal' }}
+  cancel-in-progress: false
 
 jobs:
   verify:
     if: >-
       github.repository == 'lostgost888/dsh-timezone-set' &&
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease))
+        (github.event_name == 'release' && github.event.action == 'published' &&
+          github.actor == 'lostgost888' && startsWith(github.ref, 'refs/tags/v') &&
+          !github.event.release.draft && !github.event.release.prerelease))
     uses: ./.github/workflows/ci.yml
 
   rehearse:
     needs: verify
-    name: Pack once and simulate npm publish
+    name: Rehearse or verify the tested release asset
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.archive.outputs.sha256 }}
+      version: ${{ steps.archive.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +45,42 @@ jobs:
           node-version: '26.15.0'
           package-manager-cache: false
       - name: Verify identity, archive and registry integrity (dry-run only)
+        id: archive
         env:
           EXPECTED_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
         run: python3 -B .github/rehearse.py dry-run
+
+  publish:
+    needs: rehearse
+    if: >-
+      github.repository == 'lostgost888/dsh-timezone-set' && github.actor == 'lostgost888' &&
+      github.event_name == 'release' && github.event.action == 'published' &&
+      !github.event.release.draft && !github.event.release.prerelease &&
+      github.ref == format('refs/tags/v{0}', needs.rehearse.outputs.version) &&
+      needs.rehearse.outputs.sha256 != ''
+    environment: npm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      # Keep the publishing job separate from repository code and build scripts.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - name: Recheck and publish the exact release archive
+        shell: bash
+        env:
+          VERSION: ${{ needs.rehearse.outputs.version }}
+          SHA256: ${{ needs.rehearse.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF" == "refs/tags/v$VERSION" ]]
+          [[ "$SHA256" =~ ^[a-f0-9]{64}$ ]]
+          cd "$(mktemp -d)"
+          file="lostgost-dsh-timezone-set-$VERSION.tgz"
+          curl --proto '=https' --proto-redir '=https' -fsSL --max-time 90 --max-filesize 16777216 \
+            "https://github.com/lostgost888/dsh-timezone-set/releases/download/v$VERSION/$file" -o "$file"
+          printf '%s  %s\n' "$SHA256" "$file" | sha256sum --check --strict -
+          npm publish "./$file" --ignore-scripts --access=public --tag=latest --registry=https://registry.npmjs.org/ --provenance

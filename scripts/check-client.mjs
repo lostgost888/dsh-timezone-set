@@ -8,7 +8,7 @@ let mod
 vm.runInNewContext(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), {
   window: { __ModuleLoader__: { load: value => { mod = value } } }, Intl, setTimeout, clearTimeout,
 })
-const { createZoneController, connectHost } = mod.factory(() => { throw new Error('数据层不应加载 React') })
+const { createZoneController, connectHost, REMOTE } = mod.factory(() => { throw new Error('数据层不应加载 React') })
 const ok = timeZone => ({ ok: true, value: { timeZone } })
 const fail = (code, message) => ({ ok: false, error: { code, message } })
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
@@ -67,6 +67,19 @@ test('明确 auto、枚举外但 Host 接受的时区均保留；读取不写配
   let zone = 'auto'; const { model } = fixture(t, { get: () => ok(zone) })
   await model.refresh(); assert.equal(model.getSnapshot().zone, 'auto')
   zone = 'Etc/GMT+5'; await model.refresh(); assert.equal(model.getSnapshot().zone, zone)
+})
+test('客户端拒绝数值偏移和缩写；旧配置提示可通过重新选择消除', async t => {
+  const parse = REMOTE.descriptors.find(d => d.method === 'set').parameters[0].codec.create().parse
+  for (const zone of ['+09:00', '-0330', 'EST', 'GMT', 'Not/AZone']) assert.throws(() => parse(zone))
+  for (const zone of ['UTC', 'auto', 'Etc/GMT-9', 'Asia/Tokyo']) assert.equal(parse(zone), zone)
+  let writes = 0
+  const { model } = fixture(t, { get: () => ({ ok: true, value: { timeZone: 'auto', invalidTimeZone: true } }),
+    set(zone) { writes++; return ok(zone) } })
+  await model.refresh(); assert.equal(model.getSnapshot().invalidTimeZone, true)
+  assert.equal(model.getSnapshot().saved, false); assert.equal(writes, 0)
+  assert.equal(await model.change('+09:00'), false); assert.equal(writes, 0)
+  await model.refresh(); assert.equal(await model.change('Asia/Tokyo'), true)
+  assert.equal(model.getSnapshot().invalidTimeZone, false); assert.equal(writes, 1)
 })
 test('拒绝与畸形成功回执不伪装成 auto、不无限重试，可手动恢复', async t => {
   let response = fail('remote-access/denied', '访问被拒绝'); const { model, timers } = fixture(t, { get: () => response })

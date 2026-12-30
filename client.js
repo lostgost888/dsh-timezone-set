@@ -16,23 +16,29 @@ window.__ModuleLoader__.load({
         retry: '重新读取', close: '关闭', readError: '读取失败', writeError: '保存未确认',
         usage: '选择模型用来理解日期和时间的时区；不会更改系统时区或已有计划任务。',
         applies: '应用于下一条新生成的时钟上下文，历史消息不变。',
+        invalid: '旧时区无效', invalidHint: '已忽略不支持的旧时区，暂时跟随浏览器。请重新选择命名时区、UTC 或不干预。',
         cities: '中国标准时间|香港|台北|日本|首尔|新加坡|伦敦|柏林|莫斯科|纽约|芝加哥|洛杉矶|悉尼|UTC' },
       en: { title: 'Conversation time zone', auto: 'Device zone', autoOption: 'Follow browser / device time zone',
         common: 'Common zones', all: 'Other zones', loading: 'Loading', unknown: 'Unavailable', saving: 'Saving', saved: 'Saved',
         retry: 'Read again', close: 'Close', readError: 'Read failed', writeError: 'Save not confirmed',
         usage: 'Choose the time zone the model uses for dates and times. Your device and existing schedules are unchanged.',
         applies: 'Applies to the next new clock reading, not to previous messages.',
+        invalid: 'Invalid saved zone', invalidHint: 'The unsupported saved zone is ignored. Using the browser zone until you select a named zone, UTC, or the default.',
         cities: 'China|Hong Kong|Taipei|Japan|Seoul|Singapore|London|Berlin|Moscow|New York|Chicago|Los Angeles|Sydney|UTC' },
     }
 
     // 与 Host 公开的 timezoneSet/get、timezoneSet/set 契约一致；客户端没有 Node 依赖。
     const codec = (name, parse) => ({ mode: 'strict', typeSymbol: `${PKG}#${name}`, create: () => ({ parse }) })
     const resultCodec = codec('Result', value => value)
-    const zoneCodec = codec('Zone', value => {
+    const zoneShape = /^(?:UTC|[A-Za-z][A-Za-z0-9_+.-]*(?:\/[A-Za-z0-9_+.-]+)+)$/
+    function parseZone(value) {
       if (value === AUTO) return value
-      if (typeof value !== 'string' || !value) throw new Error('Expected a time zone')
-      return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone
-    })
+      if (typeof value !== 'string' || !zoneShape.test(value.trim())) throw new Error('Expected UTC or an IANA Area/Location time zone')
+      const zone = new Intl.DateTimeFormat('en-US', { timeZone: value.trim() }).resolvedOptions().timeZone
+      if (!zoneShape.test(zone)) throw new Error('Invalid canonical time zone')
+      return zone
+    }
+    const zoneCodec = codec('Zone', parseZone)
     const method = (name, parameters) => ({ id: `${PKG}#${NS}/${name}`, namespace: NS, service: NS,
       method: name, invocation: { kind: 'direct' }, result: resultCodec, parameters })
     const REMOTE = { package: PKG, descriptors: [method('get', []), method('set', [
@@ -52,7 +58,7 @@ window.__ModuleLoader__.load({
 
     /** 一份已确认值供两处订阅。null 是未知，只有 Host 明确返回 auto 才是「跟随本机」。 */
     function createZoneController(connect, timers = { setTimeout, clearTimeout }) {
-      let snapshot = { zone: null, status: 'loading', saving: false, saved: false, error: '', operation: 'read' }
+      let snapshot = { zone: null, invalidTimeZone: false, status: 'loading', saving: false, saved: false, error: '', operation: 'read' }
       const listeners = new Set()
       let mounted, timer, generation = 0, disposed = false, refreshAfterWrite = false
       const publish = patch => {
@@ -73,8 +79,9 @@ window.__ModuleLoader__.load({
         try {
           const api = await service()
           if (disposed || token !== generation) return
-          const zone = acceptedZone(await api.get())
-          if (!disposed && token === generation) publish({ zone, status: 'ready', saved: !keepWriteError && snapshot.saved && snapshot.zone === zone,
+          const response = await api.get()
+          const zone = acceptedZone(response), invalidTimeZone = response.value.invalidTimeZone === true
+          if (!disposed && token === generation) publish({ zone, invalidTimeZone, status: 'ready', saved: !invalidTimeZone && !keepWriteError && snapshot.saved && snapshot.zone === zone,
             error: keepWriteError, operation: keepWriteError ? 'write' : 'read' })
         } catch (err) {
           if (disposed || token !== generation) return
@@ -97,8 +104,8 @@ window.__ModuleLoader__.load({
           try {
             const api = await service()
             if (disposed) return false
-            const zone = acceptedZone(await api.set(next))
-            publish({ zone, status: 'ready', saving: false, saved: true, error: '' })
+            const zone = acceptedZone(await api.set(parseZone(next)))
+            publish({ zone, invalidTimeZone: false, status: 'ready', saving: false, saved: true, error: '' })
             return true
           } catch (err) {
             failure = reason(err)
@@ -147,12 +154,13 @@ window.__ModuleLoader__.load({
         return h('div', null,
           zone === null && state.status === 'loading' ? h('p', { role: 'status', style: hint }, t('loading')) : null,
           zone === null ? null : h('select', { 'aria-label': t('title'), disabled: state.saving || state.status !== 'ready',
-            style: { ...control, width: '100%' }, value: zone, onChange: e => { void model.change(e.target.value) } },
+            style: { ...control, width: '100%' }, value: state.invalidTimeZone ? '' : zone, onChange: e => { void model.change(e.target.value) } },
+            state.invalidTimeZone ? h('option', { value: '', disabled: true }, t('invalid')) : null,
             option(AUTO, t('autoOption')),
             zone !== AUTO && !all.has(zone) ? option(zone, zone) : null,
             h('optgroup', { label: t('common') }, COMMON.map(z => option(z, z === 'UTC' ? z : `${short(z)} · ${z}`))),
             h('optgroup', { label: t('all') }, other.map(z => option(z, z)))),
-          zone !== null ? h('p', { role: 'status', style: hint }, note) : null,
+          zone !== null ? h('p', { role: 'status', style: hint }, state.invalidTimeZone && !state.saving ? t('invalidHint') : note) : null,
           !state.error ? null : h('div', null,
             h('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)', overflowWrap: 'anywhere' } },
               `${t(state.operation === 'write' ? 'writeError' : 'readError')}：${state.error}`),
@@ -167,7 +175,7 @@ window.__ModuleLoader__.load({
         const state = useZone()
         const button = React.useRef(null), panel = React.useRef(null), id = React.useId()
         const [open, setOpen] = React.useState(false)
-        const label = state.zone !== null ? short(state.zone) : t(state.status === 'error' ? 'unknown' : 'loading')
+        const label = state.invalidTimeZone ? t('invalid') : state.zone !== null ? short(state.zone) : t(state.status === 'error' ? 'unknown' : 'loading')
         const title = `${t('title')}：${state.zone === AUTO || state.zone === null ? label : state.zone}`
         function position() {
           const el = panel.current, anchor = button.current

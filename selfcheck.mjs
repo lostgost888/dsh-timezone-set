@@ -301,6 +301,33 @@ test('timezoneSet/get 不把读取异常冒充 auto', () => {
   assert.throws(() => service.get(), /config unavailable/)
 })
 
+test('拒绝固定偏移和缩写；旧值只提示，不改时钟、不回写配置', async () => {
+  let raw = '+09:00', writes = 0
+  const { service, definition } = remoteFixture(() => raw, { edit: async () => { writes++ } })
+  const parse = definition.invocations.find(d => d.method === 'set').parameters[0].codec.create().parse
+  const original = clockMessage(ORIGINAL)
+  for (raw of ['+09:00', '+09', '-0330', 'EST', 'CST', 'GMT', 'Not/AZone', '']) {
+    assert.throws(() => parse(raw))
+    await assert.rejects(service.set(raw))
+    assert.deepEqual(service.get(), { timeZone: 'auto', invalidTimeZone: true })
+    assert.equal((await run(raw, [original])).messages[0], original)
+  }
+  assert.equal(writes, 0)
+})
+
+test('命名时区、UTC、auto 在读取、直接写入与 RPC 中保持同一契约', async () => {
+  let raw, stored
+  const { service, definition } = remoteFixture(() => raw, { edit: async (_, change) => { stored = change({ other: 1 }) } })
+  const parse = definition.invocations.find(d => d.method === 'set').parameters[0].codec.create().parse
+  for (raw of ['auto', 'UTC', 'US/Eastern', 'Etc/GMT-9', 'Asia/Tokyo', ' America/Argentina/Buenos_Aires ']) {
+    const expected = raw === 'auto' ? raw : new Intl.DateTimeFormat('en-US', { timeZone: raw.trim() }).resolvedOptions().timeZone
+    assert.equal(parse(raw), expected)
+    assert.deepEqual(service.get(), { timeZone: expected })
+    assert.deepEqual(await service.set(raw), { timeZone: expected })
+    assert.deepEqual(stored, { other: 1, timeZone: expected })
+  }
+})
+
 test('timezoneSet 成功时返回原有对象、编辑被拒时不返回成功', async () => {
   let saved = { other: 1 }
   const fixture = remoteFixture(() => saved.timeZone, { edit: async (entry, change) => {

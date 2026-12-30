@@ -140,6 +140,8 @@ try {
   console.log('PASS 无需点选，首次 GET 即解包为 Asia/Tokyo')
   assert.equal(await app.model.change('Not/AZone'), false); assert.equal(persisted(), 'Asia/Tokyo')
   await app.model.refresh()
+  assert.equal(await app.model.change('+09:00'), false); assert.equal(persisted(), 'Asia/Tokyo')
+  await app.model.refresh()
   assert.equal(await app.model.change('US/Eastern'), true)
   const canonical = new Intl.DateTimeFormat('en', { timeZone: 'US/Eastern' }).resolvedOptions().timeZone
   assert.equal(app.model.getSnapshot().zone, canonical); assert.equal(persisted(), canonical)
@@ -175,6 +177,20 @@ try {
   assert.equal(await app.model.change('auto'), true)
   assert.match(await app.clock(), /\+08:00\[Asia\/Shanghai\]\nBrowser time zone for this request: Asia\/Shanghai\./)
   console.log('PASS 发行版内置时钟 + 真实 Cordis waterfall：上海采样改写东京 +09:00，间隔内不追加，auto 原样使用上海。')
+
+  // 只读加载旧偏移值，不将其解释成另一个日期，也不自动覆盖用户配置。
+  await app.stop(); app = undefined
+  const offset = '- id: dsh-timezone-set\n  config:\n    timeZone: "+09:00"\n'
+  writeFileSync(patch, offset)
+  app = await coldStart()
+  assert.equal(app.model.getSnapshot().zone, 'auto')
+  assert.equal(app.model.getSnapshot().invalidTimeZone, true)
+  assert.match(await app.clock(), /\+08:00\[Asia\/Shanghai\]/)
+  assert.equal(readFileSync(patch, 'utf8'), offset)
+  assert.equal(await app.model.change('Asia/Tokyo'), true)
+  assert.equal(app.model.getSnapshot().invalidTimeZone, false)
+  assert.equal(persisted(), 'Asia/Tokyo')
+  console.log('PASS 旧偏移显示提示并跟随浏览器，读取不改盘；重新选择命名时区恢复。')
 
   // ConfigEditor 在旧版实际写入的覆盖项同时带有旧 name，不能只测裸 id。
   await app.stop(); app = undefined

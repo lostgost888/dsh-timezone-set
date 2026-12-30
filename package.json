@@ -1,6 +1,6 @@
 {
   "name": "@lostgost/dsh-timezone-set",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "对话时区：在 DeepSeek Harness 的对话标题栏或设置页选择模型使用的时区，不改变系统时区或已有计划任务。",
   "author": "lostgost",
   "license": "MIT",

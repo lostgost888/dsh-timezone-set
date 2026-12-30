@@ -2,6 +2,12 @@
 
 [简体中文](../CHANGELOG.md) · [Overview](README.en.md) · [Usage details](DETAIL.en.md)
 
+## 0.6.2
+
+I fixed a date mismatch around midnight. If you entered `+09:00` by hand, chat and memory searches could disagree about the day. The plugin now asks you to pick a time zone without changing past records. Already using a zone like `Asia/Tokyo`? You're all set.
+
+I also fixed a startup issue that could keep the time zone settings from loading when several plugins started together.
+
 ## 0.6.1
 
 - Updated the quick start and troubleshooting guide in Chinese and English. Each DSH profile saves one time zone for all its conversations.

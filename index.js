@@ -14,18 +14,26 @@ import { createRequire } from 'node:module'
 import { dirname, isAbsolute } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 
-// 空白 profile 不一定安装 peer。CLI 进程也不一定有工具子进程的 DSH_INSTALL_DIR。
-const require = createRequire(import.meta.url)
-const paths = [import.meta.dirname]
-const installDir = process.env.DSH_INSTALL_DIR
-if (installDir && isAbsolute(installDir)) paths.push(installDir)
-const entry = process.argv[1]
-if (entry && isAbsolute(entry) && existsSync(entry)) {
-  const launcher = realpathSync(entry)
-  // 只认官方 CLI 或桌面宿主的入口，不从工作区或普通文件参数查找依赖。
-  if (/[/\\]@deepseek-ai[/\\]dsh(?:-desktop-host)?[/\\]lib[/\\][^/\\]+\.js$/.test(launcher)) paths.push(dirname(launcher))
+// 与其他插件共用 ESM 加载过程，避免并发冷启动时同步 require 尚未完成的依赖。
+async function loadSchema() {
+  try {
+    return (await import('@deepseek-ai/schemastery')).default
+  } catch (error) {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.message.includes("'@deepseek-ai/schemastery'")) throw error
+  }
+  // 空白 profile 或独立自检没有本地 peer 时，只向已知宿主入口查找。
+  const paths = []
+  const installDir = process.env.DSH_INSTALL_DIR
+  if (installDir && isAbsolute(installDir)) paths.push(installDir)
+  const entry = process.argv[1]
+  if (entry && isAbsolute(entry) && existsSync(entry)) {
+    const launcher = realpathSync(entry)
+    if (/[/\\]@deepseek-ai[/\\]dsh(?:-desktop-host)?[/\\]lib[/\\][^/\\]+\.js$/.test(launcher)) paths.push(dirname(launcher))
+  }
+  const require = createRequire(import.meta.url)
+  return require(require.resolve('@deepseek-ai/schemastery', { paths }))
 }
-const z = require(require.resolve('@deepseek-ai/schemastery', { paths }))
+const z = await loadSchema()
 
 /** Cordis 内部名称与旧配置行保持稳定。远程接口用完整的 npm 包名。 */
 export const name = 'dsh-timezone-set'
@@ -54,16 +62,15 @@ function codec(name, parse) {
 
 const jsonResult = codec('Result', value => value)
 
-/** 校验浏览器半传来的时区名，未知名一律拒绝。 */
-const zoneCodec = codec('Zone', (value) => {
-  if (typeof value !== 'string' || value.length === 0) throw new Error('zone must be a non-empty string')
+// Intl 也能解析固定偏移和部分缩写；宿主只接受 UTC 或 IANA 区域名。
+const zoneShape = /^(?:UTC|[A-Za-z][A-Za-z0-9_+.-]*(?:\/[A-Za-z0-9_+.-]+)+)$/
+function parseZone(value) {
   if (value === AUTO) return AUTO
-  try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone
-  } catch {
-    throw new Error(`unknown time zone: ${value}`)
-  }
-})
+  const zone = resolveZone(value)
+  if (!zone) throw new Error('Expected auto, UTC or an IANA Area/Location time zone')
+  return zone
+}
+const zoneCodec = codec('Zone', parseZone)
 
 /**
  * 组装一条远程方法描述符。
@@ -145,9 +152,10 @@ function formatStamp(now, formatter, timeZone) {
 function resolveZone(value) {
   if (typeof value !== 'string') return undefined
   const candidate = value.trim()
-  if (candidate === '' || candidate === AUTO) return undefined
+  if (!zoneShape.test(candidate)) return undefined
   try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: candidate }).resolvedOptions().timeZone
+    const canonical = new Intl.DateTimeFormat('en-US', { timeZone: candidate }).resolvedOptions().timeZone
+    return zoneShape.test(canonical) ? canonical : undefined
   } catch {
     return undefined
   }
@@ -274,13 +282,18 @@ export function apply(ctx, config) {
     const service = {
       /** 读取当前生效的时区取值。 */
       get() {
-        return { timeZone: String(config.timeZone.get() ?? AUTO) }
+        const saved = config.timeZone.get() ?? AUTO
+        if (saved === AUTO) return { timeZone: AUTO }
+        const timeZone = resolveZone(saved)
+        // 不静默改写旧配置；其他插件和时钟都按不干预处理。
+        return timeZone ? { timeZone } : { timeZone: AUTO, invalidTimeZone: true }
       },
       /**
        * 写入时区取值到 profile 配置。volatile 字段原地生效，不重载插件。
-       * @param zone - 已由契约校验的时区名或 auto。
+       * @param value - RPC 和直接服务调用均须校验。
        */
-      async set(zone) {
+      async set(value) {
+        const zone = parseZone(value)
         const entry = ctx.fiber?.entry
         const editor = inner.get('configEditor')
         if (entry === undefined || editor === undefined) {

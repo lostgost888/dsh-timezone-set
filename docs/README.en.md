@@ -7,14 +7,14 @@ Choose the time zone that [DeepSeek Harness (DSH)](https://github.com/deepseek-a
 ## Quick start
 
 1. Open **Plugins → Add plugin**, enter `@lostgost/dsh-timezone-set`, then install and enable it. You can also pick a version from [GitHub Releases](https://github.com/lostgost888/dsh-timezone-set/releases).
-2. Click the clock in the conversation header or open **Settings → Conversation time zone**. Pick a supported IANA time zone, such as `UTC` or `Asia/Shanghai`. Both controls share the same setting.
+2. Click the clock in the conversation header or open **Settings → Conversation time zone**. Pick a time zone such as `Asia/Shanghai`, `Asia/Tokyo`, or `UTC`. Both controls share the same setting.
 3. No restart is needed. To restore the default, choose **Follow browser / device time zone** in the dropdown. The header then shows **Device zone**.
 
 Monday at 16:30 UTC is Tuesday at 00:30 in Shanghai: the date changes, but it's the same instant. The plugin converts only the next timestamp DSH sends to the model. It doesn't edit past messages, change elapsed time, or reschedule tasks. If the preset has no built-in clock, the plugin doesn't add one.
 
 ## Requirements
 
-Use DSH with the conversation UI. No other third-party plugin is required. Plugin version `0.6.1` supports compatible DSH 0.3 and 0.4 releases. If you're still on a compatible DSH 0.2 release, keep `0.5.4`. See [Compatibility and tested versions](DETAIL.en.md#compatibility-and-tested-versions), and [back up your data](DETAIL.en.md#upgrade-and-rollback) before upgrading DSH.
+Use DSH with the conversation UI. No other third-party plugin is required. Plugin version `0.6.2` supports compatible DSH 0.3 and 0.4 releases. If you're still on a compatible DSH 0.2 release, keep `0.5.4`. See [Compatibility and tested versions](DETAIL.en.md#compatibility-and-tested-versions), and [back up your data](DETAIL.en.md#upgrade-and-rollback) before upgrading DSH.
 
 ## Data and permissions
 
